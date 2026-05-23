@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 주식 인사이트 플래너</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: #f3f4f6; }
+        .spinner { border: 3px solid rgba(59, 130, 246, 0.1); border-left-color: #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen p-4">
+    <div class="max-w-xl mx-auto bg-white p-6 rounded-2xl shadow-lg">
+        <h1 class="text-xl font-bold mb-4">AI 주식 분석</h1>
+        <form id="search-form" onsubmit="event.preventDefault();" class="flex gap-2">
+            <input type="text" id="ticker-input" required placeholder="예: AAPL, TSLA" class="flex-1 p-3 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 uppercase">
+            <button type="submit" id="submit-btn" class="bg-blue-600 text-white px-5 rounded-lg font-bold">분석</button>
+        </form>
+        <div id="status-msg" class="mt-4 text-center text-sm text-gray-600 hidden"></div>
+        <div id="results" class="mt-6 space-y-4"></div>
+    </div>
+
+    <script>
+        const form = document.getElementById('search-form');
+        const input = document.getElementById('ticker-input');
+        const btn = document.getElementById('submit-btn');
+        const status = document.getElementById('status-msg');
+        const results = document.getElementById('results');
+
+        form.addEventListener('submit', async () => {
+            const ticker = input.value.trim().toUpperCase();
+            if (!ticker) return;
+
+            btn.disabled = true;
+            status.textContent = "분석 시작 중...";
+            status.classList.remove('hidden');
+            results.innerHTML = '';
+
+            try {
+                const data = await fetchWithRetry(ticker, 1);
+                renderResults(data);
+                status.classList.add('hidden');
+            } catch (err) {
+                status.textContent = "오류: " + err.message;
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        async function fetchWithRetry(ticker, attempt) {
+            // 사용자님의 API 키
+            const apiKey = "AIzaSyDq26xmH2juIyTbbS2kXzIM3gQF9vs868E";
+            // 공식 모델 주소로 수정: gemini-1.5-flash
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: `주식 티커 ${ticker} 분석. JSON 형식으로만 결과 반환. {companyName, description, outlook, news: [{title, summary, url, publishedAt}]}` }] }],
+                    tools: [{ "google_search": {} }]
+                })
+            });
+
+            if (response.status === 429) {
+                if (attempt <= 3) {
+                    status.textContent = `서버가 바쁩니다. 15초 뒤 재시도 중... (${attempt}/3)`;
+                    await new Promise(r => setTimeout(r, 15000));
+                    return fetchWithRetry(ticker, attempt + 1);
+                } else {
+                    throw new Error("요청이 너무 많습니다. 1분 뒤에 다시 시도해주세요.");
+                }
+            }
+
+            if (!response.ok) throw new Error("서버 응답 오류 (코드: " + response.status + ")");
+            
+            const json = await response.json();
+            const text = json.candidates[0].content.parts[0].text.replace(/```json|```/g, '');
+            return JSON.parse(text);
+        }
+
+        function renderResults(data) {
+            results.innerHTML = `
+                <div class="p-4 bg-gray-50 rounded-lg">
+                    <h2 class="font-bold text-lg">${data.companyName}</h2>
+                    <p class="text-sm mt-1">${data.description}</p>
+                    <div class="mt-3 p-3 bg-blue-100 rounded text-sm">${data.outlook}</div>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>
